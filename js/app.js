@@ -68,6 +68,18 @@
       if (!s.classes) s.classes = clone(window.DEFAULT_STATE.classes);
       s.version = 13;
     }
+    if (s && s.version === 13) {
+      const D = window.DEFAULT_STATE;
+      // Réalisé 2025 : grand livre complet de l'exercice
+      (s.lignes || []).forEach((l) => { const d = D.lignes.find((x) => x.id === l.id); if (d && l.sens === "dep") l.real25 = d.real25; });
+      // Postes : on remplace les heures provisoires d'origine par les postes réels (coût annuel)
+      const ancien = { p1: 30, p5: 9, p6: 8, p4: 10, p2: 2, p7: 6 };
+      const inchange = Array.isArray(s.postes) && s.postes.length === 6 && s.postes.every((p) => ancien[p.id] === +p.heures);
+      if (!Array.isArray(s.postes) || !s.postes.length || inchange) s.postes = clone(D.postes);
+      if (!s.postes2025) s.postes2025 = clone(D.postes2025);
+      if (s.eleves2025 == null) s.eleves2025 = D.eleves2025;
+      s.version = 14;
+    }
     return s;
   }
   function load() {
@@ -339,7 +351,7 @@
     return `<div class="pie-main">${donut(slices, { size: 240, center: eur(tot), sub: unite })}<div>${legend(slices)}${negHtml}</div></div>${note ? `<p class="small muted">${note}</p>` : ""}`;
   }
   function pieServices(d, div, unite) {
-    return pieMap(d.analytiqueVentile, div, unite, ["FDR", "HORS"], "Coût net de chaque service (dépenses − recettes propres), personnel réparti selon les heures des postes. Hors fonds de roulement et participations des communes hors membre.");
+    return pieMap(d.analytiqueVentile, div, unite, ["FDR", "HORS"], "Coût net de chaque service (dépenses − recettes propres), personnel réparti selon le coût des postes (répartition réelle par poste pour 2025). Hors fonds de roulement et participations des communes hors membre.");
   }
 
 
@@ -621,23 +633,48 @@
       <tr class="tot"><td colspan="2">Total chapitre 012</td>${ALL.map((y) => `<td class="n">${eur(ls.reduce((x, l) => x + val(l, y), 0))}</td>`).join("")}</tr>
       </tbody></table></div></div>`;
     h += postesCard();
+    h += reel2025Card();
     return h;
   }
 
   function postesCard() {
-    let h = "";
-    // Postes : répartition du personnel
     const ps = state.postes || [];
-    const totH = ps.reduce((x, p) => x + (+p.heures || 0), 0) || 1;
+    const w = M.poidsPostes(ps), totW = w.reduce((x, v) => x + v, 0) || 1, parCout = ps.some((p) => +p.cout > 0);
     const perso = R[BASE() + 1].analytique.PER;
     const catPoste = Object.fromEntries(Object.entries(catOpts()).filter(([k]) => !["PER", "FIN"].includes(k)));
-    h += `<div class="card" id="postes"><h3>Postes du syndicat</h3><p class="small muted" style="margin-top:-4px">Les charges de personnel (${eur(perso)} en ${BASE() + 1}) sont réparties entre services au prorata des heures hebdomadaires de chaque poste. Un même agent peut occuper plusieurs lignes (ex. garderie + ménage). <b>Heures provisoires : à remplacer par les vraies.</b></p>
-      <table style="max-width:820px"><thead><tr><th>Poste</th><th>Service</th><th class="n">Heures / semaine</th><th class="n">Part</th><th class="n">Coût réparti ${BASE() + 1}</th><th></th></tr></thead><tbody>
-      ${ps.map((p, i) => `<tr><td>${txtIn(`postes.${i}.lib`, p.lib)}</td><td>${selIn(`postes.${i}.cat`, p.cat, catPoste)}</td><td class="n">${numIn(`postes.${i}.heures`, p.heures, "s est", 1)}</td><td class="n">${pct((+p.heures || 0) / totH)}</td><td class="n">${eur(perso * (+p.heures || 0) / totH)}</td><td><button class="btn small danger" data-act="delPoste" data-arg="${i}">✕</button></td></tr>`).join("")}
-      <tr class="tot"><td colspan="2">Total</td><td class="n">${nfp.format(totH)} h</td><td class="n">100 %</td><td class="n">${eur(perso)}</td><td></td></tr></tbody></table>
+    return `<div class="card" id="postes"><h3>Postes du syndicat (depuis la rentrée 2025)</h3><p class="small muted" style="margin-top:-4px">Les charges de personnel (${eur(perso)} en ${BASE() + 1}) sont réparties entre services au prorata ${parCout ? "du coût annuel de chaque poste" : "des heures hebdomadaires"}. Coûts annuels d'après la répartition par poste 2025 (net + primes + charges patronales).</p>
+      <table style="max-width:900px"><thead><tr><th>Poste</th><th>Service</th><th class="n">Heures / sem.</th><th class="n">Coût annuel (€)</th><th class="n">Part</th><th class="n">Coût réparti ${BASE() + 1}</th><th></th></tr></thead><tbody>
+      ${ps.map((p, i) => `<tr><td>${txtIn(`postes.${i}.lib`, p.lib)}</td><td>${selIn(`postes.${i}.cat`, p.cat, catPoste)}</td><td class="n">${numIn(`postes.${i}.heures`, p.heures ?? "", "s", 2)}</td><td class="n">${numIn(`postes.${i}.cout`, p.cout ?? "", "", 0)}</td><td class="n">${pct(w[i] / totW)}</td><td class="n">${eur(perso * w[i] / totW)}</td><td><button class="btn small danger" data-act="delPoste" data-arg="${i}">✕</button></td></tr>`).join("")}
+      <tr class="tot"><td colspan="3">Total</td><td class="n">${parCout ? eur(totW) : ""}</td><td class="n">100 %</td><td class="n">${eur(perso)}</td><td></td></tr></tbody></table>
       <div class="bar" style="margin-top:10px"><button class="btn" data-act="addPoste">+ Ajouter un poste</button></div></div>`;
-    return h;
   }
+
+  function reel2025Card() {
+    const H = state.meta.histYear, ps = state.postes2025 || [];
+    if (!H || !ps.length) return "";
+    const L = state.lignes.filter((l) => l.sens === "dep");
+    const perso = L.filter((l) => l.cat === "PER").reduce((x, l) => x + (+l.real25 || 0), 0);
+    const totW = ps.reduce((x, p) => x + (+p.cout || 0), 0) || 1;
+    const cats = ["SCO", "RES", "TRA", "BAT", "ADM", "ELU", "FIN"];
+    const enf = +state.eleves2025 || R[H].enfTotal || 1;
+    const rows = cats.map((k) => {
+      const pk = ps.filter((p) => p.cat === k).reduce((x, p) => x + (+p.cout || 0), 0) / totW * perso;
+      const autres = L.filter((l) => l.cat === k).reduce((x, l) => x + (+l.real25 || 0), 0);
+      return { k, pk, autres, tot: pk + autres };
+    }).filter((r) => r.tot > 0.5);
+    const T = rows.reduce((x, r) => x + r.tot, 0);
+    return `<div class="card" id="reel2025"><h3>Dépenses réelles ${H} par service</h3>
+      <p class="small muted" style="margin-top:-4px">Dépenses de fonctionnement réellement payées en ${H} (grand livre). Le personnel (${eur(perso)}) est réparti selon la répartition par poste ${H} ci-dessous ; les autres charges selon la catégorie de chaque ligne.</p>
+      <div class="grid g2" style="align-items:start"><div><table><thead><tr><th>Service</th><th class="n">Personnel</th><th class="n">Autres charges</th><th class="n">Total</th><th class="n">Par enfant (${enf})</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><span class="dot" style="background:${M.CATS[r.k].color}"></span> ${esc(M.CATS[r.k].lib)}</td><td class="n">${eur(r.pk)}</td><td class="n">${eur(r.autres)}</td><td class="n"><b>${eur(r.tot)}</b></td><td class="n">${eur(r.tot / enf)}</td></tr>`).join("")}
+      <tr class="tot"><td>Total</td><td class="n">${eur(perso)}</td><td class="n">${eur(T - perso)}</td><td class="n">${eur(T)}</td><td class="n">${eur(T / enf)}</td></tr></tbody></table>
+      <p class="small muted">Avant recettes : la cantine a rapporté 20 666 € (repas vendus 4,30 €) et la Région a financé le transport.</p></div>
+      <div><table><thead><tr><th>Poste en ${H}</th><th>Service</th><th class="n">Coût</th></tr></thead><tbody>
+      ${ps.map((p) => `<tr><td>${esc(p.lib)}</td><td class="small">${esc(M.CATS[p.cat].lib)}</td><td class="n">${eur(+p.cout || 0)}</td></tr>`).join("")}
+      <tr class="tot"><td colspan="2">Total des postes</td><td class="n">${eur(totW)}</td></tr></tbody></table>
+      <p class="small muted">Les coûts par poste ne comptent pas les cotisations salariales, d'où un total inférieur au chapitre 012 : ils servent de clé de répartition.</p></div></div></div>`;
+  }
+
 
   /* ---------------- Navigation & rendu ---------------- */
   const TABS = () => [

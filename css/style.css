@@ -168,3 +168,4 @@ footer { text-align: center; color: var(--muted); font-size: .78rem; padding: 20
 .pie .cap { font-size: .78rem; color: var(--muted); margin-top: 4px; line-height: 1.35; }
 .pie.hors { background: #fbfaf4; }
 .histo { color: var(--muted); font-style: italic; }
+span.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }

@@ -29,10 +29,16 @@
   const montantDe = (l, y) => n(l.montants && l.montants[y] != null ? l.montants[y] : l.montant);
 
   // Répartition du personnel entre services : au prorata des heures des postes
-  function ventiler(state, analytique) {
+  // Poids d'un poste : son coût annuel s'il est renseigné pour les postes, sinon ses heures
+  function poidsPostes(ps) {
+    const parCout = ps.some((p) => n(p.cout) > 0);
+    return ps.map((p) => (parCout ? n(p.cout) : n(p.heures)));
+  }
+  function ventiler(state, analytique, postes) {
     const out = { ...analytique };
     const key = {};
-    if (Array.isArray(state.postes) && state.postes.length) state.postes.forEach((p) => (key[p.cat] = (key[p.cat] || 0) + n(p.heures)));
+    const ps = Array.isArray(postes) ? postes : state.postes;
+    if (Array.isArray(ps) && ps.length) { const w = poidsPostes(ps); ps.forEach((p, i) => (key[p.cat] = (key[p.cat] || 0) + w[i])); }
     else Object.assign(key, (state.hyp && state.hyp.cleCalculPersonnel) || {});
     const keyTot = Object.values(key).reduce((s, v) => s + n(v), 0);
     if (keyTot > 0) {
@@ -145,7 +151,7 @@
       analytique[l.cat] = (analytique[l.cat] || 0) + (l.sens === "dep" ? bp(l) : -bp(l));
     }
     analytique.FDR = fdr - report;
-    const analytiqueVentile = ventiler(state, analytique);
+    const analytiqueVentile = ventiler(state, analytique, state.postes2025);
     const coutNet = dep - recAutres;
     const chap = (sens, f) => state.lignes.filter((l) => l.sens === sens && f(l)).reduce((s, l) => s + bp(l), 0);
     return {
@@ -163,7 +169,7 @@
     return out;
   }
 
-  const api = { compute, computeYear, computeHisto, CATS, CHAP_LIB };
+  const api = { compute, computeYear, computeHisto, poidsPostes, CATS, CHAP_LIB };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Model = api;
 })(typeof window !== "undefined" ? window : globalThis);
