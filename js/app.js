@@ -80,6 +80,12 @@
       if (s.eleves2025 == null) s.eleves2025 = D.eleves2025;
       s.version = 14;
     }
+    if (s && s.version === 14) {
+      // Postes : coûts 2026 annualisés, si les postes n'ont pas été modifiés depuis la v14
+      const v14 = { p1: 18828, p5: 9223, p6: 15096, p7: 5774, p4: 9339, p8: 9092 };
+      if (Array.isArray(s.postes) && s.postes.length === 6 && s.postes.every((p) => v14[p.id] === +p.cout)) s.postes = clone(window.DEFAULT_STATE.postes);
+      s.version = 15;
+    }
     return s;
   }
   function load() {
@@ -642,7 +648,7 @@
     const w = M.poidsPostes(ps), totW = w.reduce((x, v) => x + v, 0) || 1, parCout = ps.some((p) => +p.cout > 0);
     const perso = R[BASE() + 1].analytique.PER;
     const catPoste = Object.fromEntries(Object.entries(catOpts()).filter(([k]) => !["PER", "FIN"].includes(k)));
-    return `<div class="card" id="postes"><h3>Postes du syndicat (depuis la rentrée 2025)</h3><p class="small muted" style="margin-top:-4px">Les charges de personnel (${eur(perso)} en ${BASE() + 1}) sont réparties entre services au prorata ${parCout ? "du coût annuel de chaque poste" : "des heures hebdomadaires"}. Coûts annuels d'après la répartition par poste 2025 (net + primes + charges patronales).</p>
+    return `<div class="card" id="postes"><h3>Postes du syndicat (organisation actuelle)</h3><p class="small muted" style="margin-top:-4px">Les charges de personnel (${eur(perso)} en ${BASE() + 1}) sont réparties entre services au prorata ${parCout ? "du coût annuel de chaque poste" : "des heures hebdomadaires"}. Coûts annuels d'après la répartition par poste 2026 du secrétariat (janvier à août, × 12/8), net + primes + charges patronales, indemnités journalières déduites.</p>
       <table style="max-width:900px"><thead><tr><th>Poste</th><th>Service</th><th class="n">Heures / sem.</th><th class="n">Coût annuel (€)</th><th class="n">Part</th><th class="n">Coût réparti ${BASE() + 1}</th><th></th></tr></thead><tbody>
       ${ps.map((p, i) => `<tr><td>${txtIn(`postes.${i}.lib`, p.lib)}</td><td>${selIn(`postes.${i}.cat`, p.cat, catPoste)}</td><td class="n">${numIn(`postes.${i}.heures`, p.heures ?? "", "s", 2)}</td><td class="n">${numIn(`postes.${i}.cout`, p.cout ?? "", "", 0)}</td><td class="n">${pct(w[i] / totW)}</td><td class="n">${eur(perso * w[i] / totW)}</td><td><button class="btn small danger" data-act="delPoste" data-arg="${i}">✕</button></td></tr>`).join("")}
       <tr class="tot"><td colspan="3">Total</td><td class="n">${parCout ? eur(totW) : ""}</td><td class="n">100 %</td><td class="n">${eur(perso)}</td><td></td></tr></tbody></table>

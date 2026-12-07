@@ -11,7 +11,7 @@
 // nature : ponctuel | report (calculé) | cotisations (calculé)
 
 window.DEFAULT_STATE = {
-  version: 14,
+  version: 15,
   meta: {
     nom: "SISBMT – Syndicat intercommunal d'intérêt scolaire",
     siege: "Thizy (89420)",
@@ -139,16 +139,16 @@ window.DEFAULT_STATE = {
   // Sert à répartir les charges de personnel (012) entre services, au prorata
   // des heures hebdomadaires. HEURES À SAISIR : valeurs provisoires.
   postes: [
-    // Organisation depuis la rentrée 2025, d'après la répartition par poste 2025 du secrétariat.
-    // Les charges de personnel sont réparties entre services au prorata du coût annuel de chaque poste
-    // (à défaut, des heures). Coût annuel = salaire net + primes + charges (hors cotisations salariales).
-    { id: "p1", lib: "ATSEM (Montréal)", cat: "SCO", heures: null, cout: 18828 },
-    { id: "p5", lib: "Aide en classe (Thizy)", cat: "SCO", heures: 10.78, cout: 9223 },
-    { id: "p6", lib: "Cantine et bus du midi (3 agents)", cat: "RES", heures: 17.7, cout: 15096 },
+    // Organisation actuelle, d'après la répartition par poste 2026 du secrétariat (janvier à août,
+    // annualisée × 12/8). Le personnel est réparti entre services au prorata du coût annuel de chaque
+    // poste (à défaut, des heures). Coût = net + primes + charges patronales, indemnités journalières déduites.
+    { id: "p1", lib: "ATSEM (Montréal)", cat: "SCO", heures: null, cout: 17215 },
+    { id: "p5", lib: "Aide en classe (Thizy)", cat: "SCO", heures: 10.35, cout: 8910 },
+    { id: "p6", lib: "Cantine et bus du midi (3 agents)", cat: "RES", heures: 17.7, cout: 15097 },
     // La Région finance 30 % de l'accompagnement
-    { id: "p7", lib: "Accompagnement dans le bus scolaire (3 agents)", cat: "TRA", heures: 7.09, cout: 5774 },
-    { id: "p4", lib: "Ménage des écoles (2 agents)", cat: "BAT", heures: null, cout: 9339 },
-    { id: "p8", lib: "Secrétariat", cat: "ADM", heures: null, cout: 9092 },
+    { id: "p7", lib: "Accompagnement dans le bus scolaire (3 agents)", cat: "TRA", heures: 7.09, cout: 5542 },
+    { id: "p4", lib: "Ménage des écoles (dont remplacement)", cat: "BAT", heures: null, cout: 8652 },
+    { id: "p8", lib: "Secrétariat", cat: "ADM", heures: null, cout: 9455 },
   ],
 
   // Répartition réelle 2025 (fichier « répartition par poste » du secrétariat), qui sert
