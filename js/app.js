@@ -280,6 +280,7 @@
       <div class="card"><h3>Cotisation par commune</h3>${lineChart(ALL, membres().map((c, i) => ({ name: c.nom, color: PALETTE[i % PALETTE.length], values: ALL.map((y) => cotisDe(y, c.id)) })))}
         ${estime ? `<p class="small muted">${H} par commune : estimation (clé actuelle, effectifs ${BASE()}) – saisissez les montants réels dans « Communes & cotisations ».</p>` : ""}</div></div>`;
 
+    h += trajectoireCard(ALL);
     if (H) h += hausseCard(H, BASE());
 
     // Par enfant
@@ -305,6 +306,54 @@
   }
 
   // D'où vient la hausse entre l'année passée (BP) et l'année de base
+  // Trajectoire : dépenses brutes par service (personnel ventilé), réalisé pour l'année historique
+  function depParService(y) {
+    const H = state.meta.histYear, reel = y === H;
+    const out = {};
+    state.lignes.filter((l) => l.sens === "dep").forEach((l) => {
+      const v = reel ? +l.real25 || 0 : +((l.montants || {})[y] ?? l.montant) || 0;
+      out[l.cat] = (out[l.cat] || 0) + v;
+    });
+    const ps = reel && state.postes2025 ? state.postes2025 : state.postes || [];
+    const w = M.poidsPostes(ps), tw = w.reduce((x, v) => x + v, 0);
+    if (tw > 0 && out.PER) { const per = out.PER; out.PER = 0; ps.forEach((p, i) => (out[p.cat] = (out[p.cat] || 0) + per * w[i] / tw)); }
+    return out;
+  }
+  function trajectoireCard(ALL) {
+    const H = state.meta.histYear;
+    const cats = ["SCO", "RES", "TRA", "BAT", "ADM", "ELU", "PER", "FIN"];
+    const D = Object.fromEntries(ALL.map((y) => [y, depParService(y)]));
+    const used = cats.filter((k) => ALL.some((y) => (D[y][k] || 0) > 1));
+    const tot = (y) => used.reduce((x, k) => x + Math.max(0, D[y][k] || 0), 0);
+    const W = 900, Hh = 320, pl = 56, pr = 20, pt = 20, pb = 40;
+    const max = Math.max(...ALL.map(tot), ...ALL.map((y) => R[y].besoin)) * 1.1;
+    const bw = (W - pl - pr) / ALL.length, y = (v) => pt + (Hh - pt - pb) * (1 - v / max);
+    let g = "";
+    for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#eceae3"/><text x="${pl - 6}" y="${y(v) + 4}" font-size="10" text-anchor="end" fill="#888">${nf0.format(Math.round(v / 1000))} k€</text>`; }
+    const pts = [];
+    ALL.forEach((yy, i) => {
+      const x = pl + i * bw + bw * 0.22, w = bw * 0.56;
+      let cum = 0;
+      used.forEach((k) => {
+        const v = Math.max(0, D[yy][k] || 0); if (!v) return;
+        g += `<rect x="${x}" y="${y(cum + v)}" width="${w}" height="${y(cum) - y(cum + v)}" fill="${M.CATS[k].color}"><title>${yy} – ${esc(M.CATS[k].lib)} : ${eur(v)}</title></rect>`;
+        if (y(cum) - y(cum + v) > 14) g += `<text x="${x + w / 2}" y="${(y(cum) + y(cum + v)) / 2 + 4}" font-size="10" text-anchor="middle" fill="#fff">${nf0.format(Math.round(v / 1000))} k</text>`;
+        cum += v;
+      });
+      g += `<text x="${x + w / 2}" y="${y(cum) - 6}" font-size="11.5" font-weight="600" text-anchor="middle" fill="#333">${nf0.format(Math.round(cum / 1000))} k€</text>`;
+      g += `<text x="${x + w / 2}" y="${Hh - pb + 16}" font-size="11.5" text-anchor="middle" fill="#333">${yy}</text><text x="${x + w / 2}" y="${Hh - pb + 30}" font-size="10" text-anchor="middle" fill="#888">${yy === H ? "réalisé" : yy === BASE() ? "budget" : "projection"}</text>`;
+      pts.push([x + w / 2, y(R[yy].besoin), R[yy].besoin]);
+    });
+    g += `<polyline fill="none" stroke="#b4232f" stroke-width="2.5" stroke-dasharray="6 4" points="${pts.map((p) => p[0] + "," + p[1]).join(" ")}"/>`;
+    pts.forEach((p) => (g += `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#fff" stroke="#b4232f" stroke-width="2.5"><title>Cotisations : ${eur(p[2])}</title></circle>`));
+    const a = ALL[0], b = ALL[ALL.length - 1], d = (k) => (D[b][k] || 0) - (D[a][k] || 0);
+    const big = used.map((k) => [k, d(k)]).filter(([, v]) => Math.abs(v) > 1500).sort((x, z) => x[1] - z[1]);
+    return `<div class="card"><h3>Trajectoire : ce que dépense le syndicat, par service</h3>
+      <div class="chart"><svg viewBox="0 0 ${W} ${Hh}" role="img">${g}</svg></div>
+      <div class="legend" style="margin-top:6px">${used.map((k) => `<span><span class="sw" style="background:${M.CATS[k].color}"></span>${esc(M.CATS[k].lib)}</span>`).join("")}<span><span class="sw" style="background:#fff;border:2px dashed #b4232f"></span>cotisations des communes</span></div>
+      <p class="small muted">Dépenses de fonctionnement, personnel réparti par service selon le coût des postes. ${H} = réalisé (grand livre), ${BASE()} = budget, ensuite projection. L'écart entre les barres et la ligne rouge, ce sont les recettes propres (cantine, Région, communes hors membre…) et les reports.
+      ${big.length ? `<br>De ${a} à ${b} : dépenses ${delta(tot(b) - tot(a))}, dont ${big.map(([k, v]) => `${esc(M.CATS[k].lib.toLowerCase())} ${delta(v)}`).join(", ")}.` : ""}</p></div>`;
+  }
   function hausseCard(H, B) {
     const a = R[H], b = R[B];
     const L = state.lignes;
