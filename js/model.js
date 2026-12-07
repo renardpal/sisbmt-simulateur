@@ -26,6 +26,8 @@
 
   const n = (v) => (typeof v === "number" && isFinite(v) ? v : parseFloat(v) || 0);
   const enfantsDe = (c, y) => n(c.enfants && c.enfants[y] != null ? c.enfants[y] : c.enfants && c.enfants[2026]);
+  // Année des effectifs qui servent à la clé : rentrée N−1 pour les cotisations N (si connue)
+  const anneeCle = (state, c, y) => (state.meta.cleDecalee && c.enfants && c.enfants[y - 1] != null ? y - 1 : y);
   const montantDe = (l, y) => n(l.montants && l.montants[y] != null ? l.montants[y] : l.montant);
 
   // Répartition du personnel entre services : au prorata des heures des postes
@@ -80,14 +82,16 @@
     const variationFdr = fdr - report;
     const besoin = dep - recAutres - report + fdr;
 
-    // Répartition entre communes membres
+    // Répartition entre communes membres (effectifs de la rentrée précédente)
     const popTot = membres.reduce((s, c) => s + n(c.pop), 0) || 1;
     const wP = n(state.cle.pop) / 100, wE = n(state.cle.enf) / 100;
+    const enfCle = membres.reduce((s, c) => s + enfantsDe(c, anneeCle(state, c, y)), 0);
+    const anneeEnfCle = membres.length ? anneeCle(state, membres[0], y) : y;
     const communes = membres.map((c) => {
-      const e = enfantsDe(c, y);
-      const sp = n(c.pop) / popTot, se = e / (enf || 1);
+      const e = enfantsDe(c, y), ek = enfantsDe(c, anneeCle(state, c, y));
+      const sp = n(c.pop) / popTot, se = ek / (enfCle || 1);
       const partPop = besoin * wP * sp, partEnf = besoin * wE * se;
-      return { id: c.id, nom: c.nom, pop: n(c.pop), enf: e, sp, se, share: wP * sp + wE * se, partPop, partEnf, cotis: partPop + partEnf };
+      return { id: c.id, nom: c.nom, pop: n(c.pop), enf: e, enfCle: ek, sp, se, share: wP * sp + wE * se, partPop, partEnf, cotis: partPop + partEnf };
     });
 
     // Coût net par service
@@ -110,7 +114,7 @@
 
     return {
       y, lignes, dep, recAutres, report, fdr, variationFdr, besoin, recTotal: recAutres + report + besoin,
-      enf, enfHors, enfTotal, popTot, communes, horsDetail, tarifHors: tarif, recHors, coutNet, coutBrutEnfant, coutNetEnfant, horsCharge, horsResteMembres,
+      enf, enfCle, anneeEnfCle, enfHors, enfTotal, popTot, communes, horsDetail, tarifHors: tarif, recHors, coutNet, coutBrutEnfant, coutNetEnfant, horsCharge, horsResteMembres,
       analytique, analytiqueVentile, chapitres,
     };
   }
@@ -130,18 +134,19 @@
     const fdr = besoin - dep + recAutres + report; // excédent prévu au BP
     const membres = state.communes.filter((c) => c.statut === "membre");
     const popTot = membres.reduce((s, c) => s + n(c.pop), 0) || 1;
-    // Effectifs 2025 inconnus : on reprend ceux de l'année de base
-    const enf = membres.reduce((s, c) => s + enfantsDe(c, base), 0);
-    const enfHors = (Array.isArray(state.horsMembres) ? state.horsMembres : []).reduce((s, h) => s + enfantsDe(h, base), 0);
+    // Effectifs de la rentrée de l'année (à défaut, ceux de l'année de base)
+    const eff = (c) => enfantsDe(c, c.enfants && c.enfants[y] != null ? y : base);
+    const enf = membres.reduce((s, c) => s + eff(c), 0);
+    const enfHors = (Array.isArray(state.horsMembres) ? state.horsMembres : []).reduce((s, h) => s + eff(h), 0);
     const enfTotal = enf + enfHors;
     const wP = n(state.cle.pop) / 100, wE = n(state.cle.enf) / 100;
     const communes = membres.map((c) => {
-      const e = enfantsDe(c, base), sp = n(c.pop) / popTot, se = e / (enf || 1);
+      const e = eff(c), sp = n(c.pop) / popTot, se = e / (enf || 1);
       const shareCle = wP * sp + wE * se;
       const saisi = c.cotis2025 != null && c.cotis2025 !== "";
       const cotis = saisi ? n(c.cotis2025) : besoin * shareCle;
       const k = shareCle ? cotis / (besoin * shareCle) : 0; // répartit un montant saisi entre part pop. / enfants
-      return { id: c.id, nom: c.nom, pop: n(c.pop), enf: e, sp, se, share: besoin ? cotis / besoin : 0, partPop: besoin * wP * sp * k, partEnf: besoin * wE * se * k, cotis, estime: !saisi };
+      return { id: c.id, nom: c.nom, pop: n(c.pop), enf: e, enfCle: e, sp, se, share: besoin ? cotis / besoin : 0, partPop: besoin * wP * sp * k, partEnf: besoin * wE * se * k, cotis, estime: !saisi };
     });
     // Coût net par service (BP 2025)
     const analytique = {};
@@ -155,7 +160,7 @@
     const coutNet = dep - recAutres;
     const chap = (sens, f) => state.lignes.filter((l) => l.sens === sens && f(l)).reduce((s, l) => s + bp(l), 0);
     return {
-      y, histo: true, dep, recAutres, report, fdr, variationFdr: fdr - report, besoin, popTot, enf, enfHors, enfTotal, communes, chap,
+      y, histo: true, dep, recAutres, report, fdr, variationFdr: fdr - report, besoin, popTot, enf, enfCle: enf, anneeEnfCle: y, enfHors, enfTotal, communes, chap,
       horsDetail: [], recHors: 0, coutNet, coutBrutEnfant: dep / (enfTotal || 1), coutNetEnfant: coutNet / (enfTotal || 1),
       horsCharge: (coutNet / (enfTotal || 1)) * enfHors, horsResteMembres: (coutNet / (enfTotal || 1)) * enfHors, analytique, analytiqueVentile,
     };

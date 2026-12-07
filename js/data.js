@@ -11,13 +11,17 @@
 // nature : ponctuel | report (calculé) | cotisations (calculé)
 
 window.DEFAULT_STATE = {
-  version: 15,
+  version: 16,
   meta: {
     nom: "SISBMT – Syndicat intercommunal d'intérêt scolaire",
     siege: "Thizy (89420)",
     baseYear: 2026,
     histYear: 2025, // année passée affichée pour comparaison (BP 2025, non modifiable)
     years: [2026, 2027, 2028, 2029],
+    // Effectifs d'une année = enfants de la rentrée de septembre de cette année.
+    // Les cotisations de l'année N sont réparties sur les effectifs de la rentrée N−1
+    // (rentrée 2025 → cotisations 2026) ; le coût par enfant utilise les enfants de l'année.
+    cleDecalee: true,
   },
 
   /* ---------------- Lignes du budget de fonctionnement ---------------- */
@@ -86,16 +90,15 @@ window.DEFAULT_STATE = {
   // Population : BANATIC (population totale regroupée en vigueur, 971 hab.).
   // budgetCommune : produits de fonctionnement annuels de la commune (budget principal),
   // pour afficher le poids de la cotisation. Source : CFU 2025 de chaque commune.
-  // Enfants : 2026 = effectifs retenus pour le calcul des cotisations 2026
-  // (33 enfants des communes membres : 5/1/3/14/2/8).
-  // 2027-2029 = effectifs de la rentrée actuelle (31 enfants), à ajuster.
+  // Enfants par rentrée : 2025 = 5/1/3/14/2/8 (ont servi aux cotisations 2026) ;
+  // 2026 et suivantes = calculées depuis la grille « Effectifs par classe ».
   communes: [
-    { id: "c1", nom: "Blacy", insee: "89043", pop: 100, enfants: { 2026: 5, 2027: 8, 2028: 8, 2029: 8 }, tendance: 0, budgetCommune: 124000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
-    { id: "c2", nom: "Marmeaux", insee: "89244", pop: 88, enfants: { 2026: 1, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, budgetCommune: 121129, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
-    { id: "c3", nom: "Massangis", insee: "89246", pop: 339, enfants: { 2026: 3, 2027: 3, 2028: 3, 2029: 3 }, tendance: 0, budgetCommune: 597000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
-    { id: "c4", nom: "Montréal", insee: "89267", pop: 168, enfants: { 2026: 14, 2027: 7, 2028: 7, 2029: 7 }, tendance: 0, budgetCommune: 247000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
-    { id: "c5", nom: "Talcy", insee: "89406", pop: 84, enfants: { 2026: 2, 2027: 1, 2028: 1, 2029: 1 }, tendance: 0, budgetCommune: 91000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
-    { id: "c6", nom: "Thizy", insee: "89412", pop: 192, enfants: { 2026: 8, 2027: 10, 2028: 10, 2029: 10 }, tendance: 0, budgetCommune: 155000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
+    { id: "c1", nom: "Blacy", insee: "89043", pop: 100, enfants: { 2025: 5, 2026: 7, 2027: 7, 2028: 7, 2029: 7 }, tendance: 0, budgetCommune: 124000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
+    { id: "c2", nom: "Marmeaux", insee: "89244", pop: 88, enfants: { 2025: 1, 2026: 2, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, budgetCommune: 121129, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
+    { id: "c3", nom: "Massangis", insee: "89246", pop: 339, enfants: { 2025: 3, 2026: 3, 2027: 3, 2028: 3, 2029: 3 }, tendance: 0, budgetCommune: 597000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
+    { id: "c4", nom: "Montréal", insee: "89267", pop: 168, enfants: { 2025: 14, 2026: 13, 2027: 13, 2028: 13, 2029: 13 }, tendance: 0, budgetCommune: 247000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
+    { id: "c5", nom: "Talcy", insee: "89406", pop: 84, enfants: { 2025: 2, 2026: 2, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, budgetCommune: 91000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
+    { id: "c6", nom: "Thizy", insee: "89412", pop: 192, enfants: { 2025: 8, 2026: 7, 2027: 7, 2028: 7, 2029: 7 }, tendance: 0, budgetCommune: 155000, budgetSource: "CFU 2025 – recettes réelles de fonctionnement", statut: "membre" },
   ],
 
   /* ---------------- Communes hors membre ---------------- */
@@ -104,9 +107,10 @@ window.DEFAULT_STATE = {
   // cotisent pas selon la clé ; si « facturée », elles paient le tarif par enfant.
   // Angely et Coutarnoux facturées (4 enfants × 1 400 € en 2027) ; Guillon non refacturée (effectif à confirmer).
   horsMembres: [
-    { id: "h1", nom: "Angely", enfants: { 2026: 2, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, facturee: true },
-    { id: "h2", nom: "Coutarnoux", enfants: { 2026: 2, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, facturee: true },
-    { id: "h3", nom: "Guillon", enfants: { 2026: 4, 2027: 4, 2028: 4, 2029: 4 }, tendance: 0, facturee: false },
+    { id: "h1", nom: "Angely", enfants: { 2025: 2, 2026: 2, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, facturee: true },
+    { id: "h2", nom: "Coutarnoux", enfants: { 2025: 2, 2026: 2, 2027: 2, 2028: 2, 2029: 2 }, tendance: 0, facturee: true },
+    { id: "h3", nom: "Guillon", enfants: { 2025: 4, 2026: 1, 2027: 1, 2028: 1, 2029: 1 }, tendance: 0, facturee: false },
+    { id: "h4", nom: "L'Isle-sur-Serein", enfants: { 2025: 0, 2026: 1, 2027: 1, 2028: 1, 2029: 1 }, tendance: 0, facturee: false },
   ],
 
   /* ---------------- Clé de répartition ---------------- */
@@ -131,7 +135,19 @@ window.DEFAULT_STATE = {
     rentree: 2026,
     premier: "PS",
     dernier: "CM2",
-    effectifs: {},
+    // Rentrée 2026 (relevé du 7 décembre 2026)
+    effectifs: {
+      c1: { PS: 1, MS: 2, GS: 1, CE1: 1, CE2: 1, CM2: 1 },
+      c2: { PS: 1, MS: 1 },
+      c3: { PS: 1, CE1: 1, CE2: 1 },
+      c4: { MS: 2, GS: 2, CE1: 2, CE2: 3, CM1: 2, CM2: 2 },
+      c5: { MS: 1, CP: 1 },
+      c6: { PS: 1, MS: 1, GS: 1, CE1: 1, CE2: 2, CM1: 1 },
+      h1: { CE1: 1, CM2: 1 },
+      h2: { CE1: 1, CM1: 1 },
+      h3: { CE2: 1 },
+      h4: { CE2: 1 },
+    },
     entrees: {},
   },
 
