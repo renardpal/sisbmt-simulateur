@@ -396,17 +396,27 @@
   // Camembert du coût net par service (div = diviseur, ex. nombre d'enfants)
   // Camembert par service à partir d'une table { catégorie: montant }.
   // Les services négatifs (recettes > dépenses) sont listés en déduction ; total au centre = somme.
-  function pieMap(map, div, unite, exclude = ["FDR", "HORS"], note = "") {
+  // Légende des effectifs de l'année : enfants par commune membre et hors membre
+  function enfantsLegende(d, y) {
+    const mem = d.communes.filter((c) => c.enf > 0).map((c) => `${esc(c.nom)} ${nf0.format(c.enf)}`);
+    const hors = (d.horsDetail || []).filter((c) => c.enf > 0).map((c) => `${esc(c.nom)} ${nf0.format(c.enf)}${c.facturee ? "" : " (non facturé)"}`);
+    const histo = y === state.meta.histYear;
+    return `<div class="small" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:8px;line-height:1.6">
+      <b>${nf0.format(d.enfTotal)} enfants en ${y}</b>${histo ? ` <span class="muted">(effectifs ${BASE()})</span>` : ""}<br>
+      <span class="sw" style="background:#1f4e79;display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px"></span>${nf0.format(d.enf)} des communes membres : ${mem.join(", ") || "–"}<br>
+      <span class="sw" style="background:#9aa5b4;display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px"></span>${nf0.format(d.enfHors)} hors membre${hors.length ? " : " + hors.join(", ") : ""}</div>`;
+  }
+  function pieMap(map, div, unite, exclude = ["FDR", "HORS"], note = "", extra = "") {
     const ent = Object.entries(map).filter(([k, v]) => Math.abs(v) > 0.5 && !exclude.includes(k)).sort((a, b) => b[1] - a[1]);
     const slices = ent.filter(([, v]) => v > 0).map(([k, v]) => ({ label: M.CATS[k].lib, value: v / div, color: M.CATS[k].color }));
     const neg = ent.filter(([, v]) => v < 0);
     const tot = ent.reduce((s, [, v]) => s + v / div, 0);
     const why = { RES: "recettes cantine > coût des repas", ADM: "remboursements de tiers > frais d'administration", TRA: "participation Région > frais de transport", HORS: "payé par les communes hors membre", FDR: "utilisation de l'excédent des années précédentes" };
     const negHtml = neg.length ? `<div class="pie-legend" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:6px">${neg.map(([k, v]) => `<div><span class="sw" style="background:transparent;border:1px solid ${M.CATS[k].color}"></span>${M.CATS[k].lib} <span class="small muted">(${why[k] || "recettes > dépenses"})</span><b class="down">${eur(v / div)}</b><span></span></div>`).join("")}<div><span></span><b style="text-align:left">Total</b><b>${eur(tot)}</b><span></span></div></div>` : "";
-    return `<div class="pie-main">${donut(slices, { size: 240, center: eur(tot), sub: unite })}<div>${legend(slices)}${negHtml}</div></div>${note ? `<p class="small muted">${note}</p>` : ""}`;
+    return `<div class="pie-main">${donut(slices, { size: 240, center: eur(tot), sub: unite })}<div>${legend(slices)}${negHtml}${extra}</div></div>${note ? `<p class="small muted">${note}</p>` : ""}`;
   }
-  function pieServices(d, div, unite) {
-    return pieMap(d.analytiqueVentile, div, unite, ["FDR", "HORS"], "Coût net de chaque service (dépenses − recettes propres), personnel réparti selon le coût des postes (répartition réelle par poste pour 2025). Hors fonds de roulement et participations des communes hors membre.");
+  function pieServices(d, div, unite, extra = "") {
+    return pieMap(d.analytiqueVentile, div, unite, ["FDR", "HORS"], "Coût net de chaque service (dépenses − recettes propres), personnel réparti selon le coût des postes (répartition réelle par poste pour 2025). Hors fonds de roulement et participations des communes hors membre.", extra);
   }
 
 
@@ -502,7 +512,7 @@
       ${d.communes.map((c) => `<button data-act="ceTab" data-arg="${c.id}" class="${ui.ceTab === c.id ? "on" : ""}">${esc(c.nom)}</button>`).join("")}</div></div>`;
 
     if (ui.ceTab === "moy") {
-      h += `<h3>Ce que coûte un enfant en ${y}, en moyenne</h3>${pieServices(d, d.enfTotal || 1, "par enfant")}`;
+      h += `<h3>Ce que coûte un enfant en ${y}, en moyenne</h3>${pieServices(d, d.enfTotal || 1, "par enfant", enfantsLegende(d, y))}`;
     } else {
       const c = d.communes.find((x) => x.id === ui.ceTab);
       const cc = state.communes.find((x) => x.id === c.id) || {};
