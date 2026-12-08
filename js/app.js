@@ -686,15 +686,15 @@
     h += `<h4 style="margin:18px 0 6px">Projection par niveau</h4>`;
     if (!remplies.length) return h + `<p class="muted small">Remplissez la grille pour voir la projection.</p></div>`;
     h += `<div class="bar"><div class="seg" style="flex-wrap:wrap"><button data-act="clTab" data-arg="all" class="${sel === "all" ? "on" : ""}">Toutes</button>${remplies.map((c) => `<button data-act="clTab" data-arg="${c.id}" class="${sel === c.id ? "on" : ""}">${esc(c.nom)}</button>`).join("")}</div></div>
-      <div class="scroll"><table><thead><tr><th>Rentrée</th>${nv.map((n) => `<th class="n">${n}</th>`).join("")}<th class="n">Total</th><th class="n">dont membres</th><th>Partent à la fin de l'année (${nv[nv.length - 1]})</th><th class="n">Sert aux cotisations</th></tr></thead><tbody>`;
+      <div class="scroll"><table><thead><tr><th>Rentrée</th>${nv.map((n) => `<th class="n">${n}</th>`).join("")}<th class="n">Total</th><th class="n">dont membres</th><th class="n">dont non membres</th><th class="n">${nv[nv.length - 1]} qui sortent</th><th class="n">Sert aux cotisations</th></tr></thead><tbody>`;
     rentrees.forEach((r) => {
       const last = nv[nv.length - 1];
-      const partants = remplies.filter(f).map((c) => [c.nom, projClasse(c.id, r).par[last]]).filter(([, v]) => v > 0);
+      const sortants = totNiv(r, last, f);
       const tot = nv.reduce((x, n) => x + totNiv(r, n, f), 0);
       const totM = nv.reduce((x, n) => x + totNiv(r, n, (c) => f(c) && mem.has(c.id)), 0);
       h += `<tr><td>${r}–${r + 1}</td>${nv.map((n) => { const v = totNiv(r, n, f); return `<td class="n${n === last && v ? " up" : ""}">${v || '<span class="muted">·</span>'}</td>`; }).join("")}
-        <td class="n"><b>${tot}</b></td><td class="n">${totM}</td>
-        <td class="small">${partants.length ? partants.map(([n, v]) => `${esc(n)} ${v}`).join(", ") : '<span class="muted">aucun</span>'}</td><td class="n small">${r + 1}</td></tr>`;
+        <td class="n"><b>${tot}</b></td><td class="n">${totM}</td><td class="n">${tot - totM}</td>
+        <td class="n">${sortants ? `<b class="up">${sortants}</b>` : '<span class="muted">0</span>'}</td><td class="n small">${r + 1}</td></tr>`;
     });
     h += `</tbody></table></div><p class="small muted">Lecture : un enfant de ${nv[0]} à la rentrée ${r0} sera en ${nv[Math.min(rentrees.length - 1, nv.length - 1)]} à la rentrée ${r0 + Math.min(rentrees.length - 1, nv.length - 1)}. Seules les communes dont la grille est remplie sont comptées.</p></div>`;
     return h;
