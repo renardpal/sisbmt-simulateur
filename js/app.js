@@ -1,6 +1,6 @@
 /* =====================================================================
    Interface du simulateur (vanilla JS, aucune dépendance)
-   Onglets : Synthèse · Communes & cotisations · Places hors secteur · Personnel · Budget (un sous-onglet par année)
+   Onglets : Synthèse · Communes & cotisations · Effectifs & places · Personnel · Budget (un sous-onglet par année)
    ===================================================================== */
 (function () {
   const M = window.Model;
@@ -166,10 +166,12 @@
       dejaAjoutes += ajout;
       if (att == null && !saisis) inconnues.push(r);
       if (att != null && +att >= saisis) estime = true;
-      return { r, saisis, estime, inconnues: [...inconnues], inconnu: att == null && !saisis, sortants, sortent: som(sortants, (x) => x.n),
+      return { r, saisis, ajout, estime, inconnues: [...inconnues], inconnu: att == null && !saisis, sortants, sortent: som(sortants, (x) => x.n),
         restentMem, restentHors, entrentMem, entrentHors, total, places: Math.max(0, ac.plafond - total), exces: Math.max(0, total - ac.plafond) };
     });
   }
+  // PS attendus par rentrée qui ne sont pas encore saisis dans une commune
+  const psAttendus = () => placesHorsSecteur().map((p) => ({ r: p.r, n: p.ajout }));
   const YEARS = () => state.meta.years;
   const BASE = () => state.meta.baseYear;
   syncClasses();
@@ -313,7 +315,7 @@
     const first = ALL[0], last = ALL[ALL.length - 1];
     const estime = H && R[H].communes.some((c) => c.estime);
     let h = `<h2>Synthèse ${first}–${last}</h2>
-    <p class="lead">Évolution des cotisations des communes membres : ${H ? `${H} (budget primitif), ` : ""}${BASE()} (budget) et la projection ${yrs[1]}–${last}. Les montants de chaque année se modifient dans l'onglet « Budget » (et le personnel dans « Personnel ») ; les effectifs et la clé dans « Communes & cotisations ».</p>`;
+    <p class="lead">Évolution des cotisations des communes membres : ${H ? `${H} (budget primitif), ` : ""}${BASE()} (budget) et la projection ${yrs[1]}–${last}. Les montants de chaque année se modifient dans l'onglet « Budget » (et le personnel dans « Personnel ») ; la clé dans « Communes & cotisations » et les élèves dans « Effectifs & places ».</p>`;
 
     h += `<div class="kpis">${ALL.map((y, i) => `<div class="kpi"><div class="l">Cotisations ${y}${y === H ? " (BP)" : y > BASE() ? " (projection)" : ""}</div><div class="v">${eur(R[y].besoin)}</div><div class="d">${i ? `${delta(R[y].besoin - R[ALL[i - 1]].besoin)} (${dpctTxt(R[y].besoin, R[ALL[i - 1]].besoin)}) vs ${ALL[i - 1]}` : "budget primitif " + y}</div></div>`).join("")}</div>`;
 
@@ -471,12 +473,12 @@
   function tabCommunes() {
     let h = `<h2>Communes & cotisations</h2>
     <p class="lead">Les cotisations couvrent le <b>besoin de financement</b> du syndicat (dépenses − recettes − résultat reporté + fonds de roulement visé). Elles sont réparties entre les communes membres selon une clé population / enfants scolarisés.</p>`;
-    h += `<div class="note"><b>Effectifs = rentrée de septembre.</b> La rentrée ${BASE() - 1} (5/1/3/14/2/8) a servi aux cotisations ${BASE()} ; la rentrée ${BASE()} (grille « Effectifs par classe » ci-dessous) sert aux cotisations ${BASE() + 1} et au coût par enfant ${BASE()}. Populations : BANATIC (971 hab.).</div>`;
+    h += `<div class="note"><b>Effectifs = rentrée de septembre.</b> La rentrée ${BASE() - 1} (5/1/3/14/2/8) a servi aux cotisations ${BASE()} ; la rentrée ${BASE()} (onglet « Effectifs & places ») sert aux cotisations ${BASE() + 1} et au coût par enfant ${BASE()}. Populations : BANATIC (971 hab.).</div>`;
     h += `<div class="card"><h3>Clé de répartition</h3><div class="bar">
       <label class="inl">Part population ${numIn("cle.pop", state.cle.pop, "s", 1)} %</label>
       <label class="inl">Part enfants scolarisés ${numIn("cle.enf", state.cle.enf, "s", 1)} %</label>
       <span class="small muted">(les deux parts totalisent toujours 100 %)</span></div></div>`;
-    h += `<div class="card"><h3>Communes et effectifs</h3>${effectifsTable()}
+    h += `<div class="card"><h3>Communes</h3>${communesTable()}
       <div class="bar" style="margin:10px 0 0"><button class="btn" data-act="addCommune">+ Ajouter une commune membre</button>
       <button class="btn" data-act="addHors">+ Ajouter une commune hors membre</button></div></div>`;
     {
@@ -489,7 +491,6 @@
         ${state.communes.map((c, i) => c.statut !== "membre" ? "" : `<tr><td>${esc(c.nom)}</td><td class="n">${numIn(`communes.${i}.budgetCommune`, c.budgetCommune, /estim|2017/i.test(c.budgetSource || "") ? "est" : "", 0)}</td><td>${txtIn(`communes.${i}.budgetSource`, c.budgetSource)}</td></tr>`).join("")}
         </tbody></table></div></div></div>`;
     }
-    h += classesCard();
     h += detailCommune();
     return h;
   }
@@ -499,38 +500,52 @@
   function effectifsTable() {
     const yrs = YEARS(), nxt = yrs.slice(1), H = state.meta.histYear;
     const est = (y) => (y <= BASE() ? "s" : "s est");
-    const ncol = 5 + nxt.length + 1 + (H ? 1 : 0);
+    const ncol = 3 + nxt.length + (H ? 1 : 0);
     const cH = (base, c) => (H ? `<td class="n">${numIn(`${base}.enfants.${H}`, c.enfants[H] ?? "", "s", 0)}</td>` : "");
     const cellEnf = (base, c, y) => aGrille(c.id) && y >= state.classes.rentree
       ? `<td class="n" title="Calculé depuis les effectifs par classe"><b>${nf0.format(+c.enfants[y] || 0)}</b> <span class="small muted">classes</span></td>`
       : `<td class="n">${numIn(`${base}.enfants.${y}`, c.enfants[y], est(y), 0)}</td>`;
     let h = `<p class="small muted" style="margin-top:-4px">Enfants de chaque commune à la <b>rentrée de septembre</b> de chaque année. Les cotisations d'une année se répartissent sur la rentrée précédente (rentrée ${H || BASE() - 1} → cotisations ${BASE()}, rentrée ${BASE()} → cotisations ${BASE() + 1}…) ; le coût par enfant d'une année utilise sa propre rentrée. Les communes dont la grille « Effectifs par classe » est remplie sont calculées ; pour les autres, saisissez ${BASE()} et une <b>évolution par an</b>.</p>
-      <div class="scroll"><table><thead><tr><th>Commune</th><th>INSEE</th><th class="n">Population</th>${H ? `<th class="n">Rentrée ${H}</th>` : ""}<th class="n">Rentrée ${BASE()}</th><th class="n" title="Enfants en plus ou en moins chaque année">Évol./an</th>${nxt.map((y) => `<th class="n">Rentrée ${y}</th>`).join("")}<th></th></tr></thead><tbody>`;
+      <div class="scroll"><table><thead><tr><th>Commune</th>${H ? `<th class="n">Rentrée ${H}</th>` : ""}<th class="n">Rentrée ${BASE()}</th><th class="n" title="Enfants en plus ou en moins chaque année">Évol./an</th>${nxt.map((y) => `<th class="n">Rentrée ${y}</th>`).join("")}</tr></thead><tbody>`;
     state.communes.forEach((c, i) => {
       if (c.statut !== "membre") return;
-      h += `<tr><td>${txtIn(`communes.${i}.nom`, c.nom)}</td><td style="width:80px">${txtIn(`communes.${i}.insee`, c.insee)}</td><td class="n">${numIn(`communes.${i}.pop`, c.pop, "", 0)}</td>
+      h += `<tr><td>${esc(c.nom)}</td>
         ${cH(`communes.${i}`, c)}${aGrille(c.id) ? cellEnf(`communes.${i}`, c, BASE()) : `<td class="n">${numIn(`communes.${i}.enfants.${BASE()}`, c.enfants[BASE()], "s", 0)}</td>`}<td class="n">${numIn(`communes.${i}.tendance`, c.tendance || 0, "s", 1)}</td>
-        ${nxt.map((y) => cellEnf(`communes.${i}`, c, y)).join("")}
-        <td><button class="btn small danger" data-act="delCommune" data-arg="${i}" title="Supprimer">✕</button></td></tr>`;
+        ${nxt.map((y) => cellEnf(`communes.${i}`, c, y)).join("")}</tr>`;
     });
     const mem = membres(), hl = state.horsMembres || [];
     const sumMem = (y) => mem.reduce((s, c) => s + (+c.enfants[y] || 0), 0);
     const sumHors = (y) => hl.reduce((s, c) => s + (+c.enfants[y] || 0), 0);
-    h += `<tr class="sub"><td>Total communes membres</td><td></td><td class="n">${nf0.format(mem.reduce((s, c) => s + +c.pop, 0))}</td>${H ? `<td class="n">${nf0.format(sumMem(H))}</td>` : ""}<td class="n">${nf0.format(sumMem(BASE()))}</td><td></td>${nxt.map((y) => `<td class="n">${nf0.format(sumMem(y))}</td>`).join("")}<td></td></tr>`;
-
-    h += `<tr class="grp"><td colspan="${ncol}">Communes hors membre <span style="font-weight:400">– leurs enfants comptent dans les dépenses mais pas dans la clé ; si « facturée », la commune paie la participation par enfant</span></td></tr>`;
+    const ligne = (cls, lib, f) => `<tr class="${cls}"><td>${lib}</td>${H ? `<td class="n">${nf0.format(f(H))}</td>` : ""}<td class="n">${nf0.format(f(BASE()))}</td><td></td>${nxt.map((y) => `<td class="n">${nf0.format(f(y))}</td>`).join("")}</tr>`;
+    h += ligne("sub", "Total communes membres", sumMem);
+    h += `<tr class="grp"><td colspan="${ncol}">Communes hors membre</td></tr>`;
     hl.forEach((c, i) => {
-      h += `<tr><td>${txtIn(`horsMembres.${i}.nom`, c.nom)}</td><td colspan="2"><label class="inl">${chkIn(`horsMembres.${i}.facturee`, c.facturee)} facturée</label></td>
+      h += `<tr><td>${esc(c.nom)}</td>
         ${cH(`horsMembres.${i}`, c)}${aGrille(c.id) ? cellEnf(`horsMembres.${i}`, c, BASE()) : `<td class="n">${numIn(`horsMembres.${i}.enfants.${BASE()}`, c.enfants[BASE()], "s", 0)}</td>`}<td class="n">${numIn(`horsMembres.${i}.tendance`, c.tendance || 0, "s", 1)}</td>
-        ${nxt.map((y) => cellEnf(`horsMembres.${i}`, c, y)).join("")}
-        <td><button class="btn small danger" data-act="delHors" data-arg="${i}" title="Supprimer">✕</button></td></tr>`;
+        ${nxt.map((y) => cellEnf(`horsMembres.${i}`, c, y)).join("")}</tr>`;
     });
     if (!hl.length) h += `<tr><td colspan="${ncol}" class="muted small">Aucune commune hors membre.</td></tr>`;
-    const tarif = state.hyp.tarifHors || {};
-    h += `<tr><td colspan="${H ? 4 : 3}" class="small">Participation par enfant facturé (€)</td>${yrs.map((y, j) => `<td class="n">${numIn(`hyp.tarifHors.${y}`, tarif[y] || 0, "s", 0)}</td>${j === 0 ? "<td></td>" : ""}`).join("")}<td></td></tr>`;
-    h += `<tr class="sub"><td colspan="3">Total hors membre <span class="small muted">· recette encaissée</span></td>${H ? `<td class="n">${nf0.format(sumHors(H))}</td>` : ""}${yrs.map((y, j) => `<td class="n">${nf0.format(sumHors(y))} <span class="small muted">· ${eur(R[y].recHors)}</span></td>${j === 0 ? "<td></td>" : ""}`).join("")}<td></td></tr>`;
-    h += `<tr class="tot"><td colspan="3">Total enfants accueillis</td>${H ? `<td class="n">${nf0.format(sumMem(H) + sumHors(H))}</td>` : ""}<td class="n">${nf0.format(sumMem(BASE()) + sumHors(BASE()))}</td><td></td>${nxt.map((y) => `<td class="n">${nf0.format(sumMem(y) + sumHors(y))}</td>`).join("")}<td></td></tr>`;
+    h += ligne("sub", "Total hors membre", sumHors);
+    const att = (y) => psAttendus().filter((x) => x.r <= y).reduce((t, x) => t + x.n, 0);
+    if (att(yrs[yrs.length - 1])) h += ligne("calc", `${niveaux()[0]} attendus, commune non précisée (pas comptés dans les cotisations)`, att);
+    h += ligne("tot", "Total élèves prévus", (y) => sumMem(y) + sumHors(y) + att(y));
     return h + `</tbody></table></div>`;
+  }
+  // Identité des communes : population, facturation hors membre (les effectifs sont dans « Effectifs & places »)
+  function communesTable() {
+    const yrs = YEARS(), hl = state.horsMembres || [], tarif = state.hyp.tarifHors || {};
+    const suppr = (act, i) => `<td class="n"><button class="btn small danger" data-act="${act}" data-arg="${i}" title="Supprimer">✕</button></td>`;
+    return `<p class="small muted" style="margin-top:-4px">Le nombre d'enfants de chaque commune se trouve dans l'onglet <a href="#" data-act="tab" data-arg="effectifs">Effectifs & places</a>.</p>
+      <div class="grid g2" style="align-items:start"><div class="scroll"><table><thead><tr><th>Commune membre</th><th>INSEE</th><th class="n">Population</th><th></th></tr></thead><tbody>
+      ${state.communes.map((c, i) => c.statut !== "membre" ? "" : `<tr><td>${txtIn(`communes.${i}.nom`, c.nom)}</td><td style="width:90px">${txtIn(`communes.${i}.insee`, c.insee)}</td><td class="n">${numIn(`communes.${i}.pop`, c.pop, "", 0)}</td>${suppr("delCommune", i)}</tr>`).join("")}
+      <tr class="tot"><td>Total</td><td></td><td class="n">${nf0.format(membres().reduce((x, c) => x + +c.pop, 0))}</td><td></td></tr></tbody></table></div>
+      <div><div class="scroll"><table><thead><tr><th>Commune hors membre</th><th>Facturation</th><th></th></tr></thead><tbody>
+      ${hl.map((c, i) => `<tr><td>${txtIn(`horsMembres.${i}.nom`, c.nom)}</td><td><label class="inl">${chkIn(`horsMembres.${i}.facturee`, c.facturee)} facturée</label></td>${suppr("delHors", i)}</tr>`).join("") || `<tr><td colspan="3" class="muted small">Aucune commune hors membre.</td></tr>`}
+      </tbody></table></div>
+      <div class="scroll" style="margin-top:14px"><table><thead><tr><th>Participation hors membre</th>${yrs.map((y) => `<th class="n">${y}</th>`).join("")}</tr></thead><tbody>
+      <tr><td>Par enfant facturé (€)</td>${yrs.map((y) => `<td class="n">${numIn(`hyp.tarifHors.${y}`, tarif[y] || 0, "s", 0)}</td>`).join("")}</tr>
+      <tr class="sub"><td>Recette encaissée</td>${yrs.map((y) => `<td class="n">${eur(R[y].recHors)}</td>`).join("")}</tr></tbody></table></div>
+      <p class="small muted">Les enfants hors membre comptent dans les dépenses mais pas dans la clé ; si « facturée », la commune paie la participation par enfant.</p></div></div>`;
   }
   function projeterEffectifs(obj, tendance) {
     const b = +obj[BASE()] || 0;
@@ -702,15 +717,6 @@
     const totNiv = (r, n, f = () => true) => cs.filter(f).reduce((x, c) => x + (aGrille(c.id) ? projClasse(c.id, r).par[n] : 0), 0);
     h += `<tr class="tot"><td>Total</td>${nv.map((n) => `<td class="n">${totNiv(r0, n)}</td>`).join("")}<td class="n">${nv.reduce((x, n) => x + totNiv(r0, n), 0)}</td><td></td></tr></tbody></table></div>`;
 
-    // Nouveaux arrivants
-    const rs = rentrees.filter((r) => r > r0);
-    if (rs.length) {
-      h += `<h4 style="margin:16px 0 6px">Nouveaux élèves en ${nv[0]} (naissances, arrivées)</h4>
-        <div class="scroll"><table style="max-width:620px"><thead><tr><th>Commune</th>${rs.map((r) => `<th class="n">Rentrée ${r}</th>`).join("")}</tr></thead><tbody>
-        ${cs.map((c) => `<tr><td>${esc(c.nom)}</td>${rs.map((r) => `<td class="n">${numIn(`classes.entrees.${c.id}.${r}`, ((cl.entrees || {})[c.id] || {})[r] || "", "s", 0)}</td>`).join("")}</tr>`).join("")}
-        </tbody></table></div>`;
-    }
-
     // Projection
     const sel = ui.clTab === "all" || cs.some((c) => c.id === ui.clTab) ? ui.clTab : "all";
     const f = sel === "all" ? () => true : (c) => c.id === sel;
@@ -719,28 +725,32 @@
     if (!remplies.length) return h + `<p class="muted small">Remplissez la grille pour voir la projection.</p></div>`;
     h += `<div class="bar"><div class="seg" style="flex-wrap:wrap"><button data-act="clTab" data-arg="all" class="${sel === "all" ? "on" : ""}">Toutes</button>${remplies.map((c) => `<button data-act="clTab" data-arg="${c.id}" class="${sel === c.id ? "on" : ""}">${esc(c.nom)}</button>`).join("")}</div></div>
       <div class="scroll"><table><thead><tr><th>Rentrée</th>${nv.map((n) => `<th class="n">${n}</th>`).join("")}<th class="n">Total</th><th class="n">dont membres</th><th class="n">dont non membres</th><th class="n">${nv[nv.length - 1]} qui sortent</th><th class="n">Sert aux cotisations</th></tr></thead><tbody>`;
+    // Vue « Toutes » : les PS attendus sans commune précisée montent aussi de niveau
+    const attendus = sel === "all" ? psAttendus() : [];
+    const attNiv = (r, n) => (attendus.find((x) => x.r === r - nv.indexOf(n)) || {}).n || 0;
+    const niv = (r, n) => totNiv(r, n, f) + attNiv(r, n);
     rentrees.forEach((r) => {
       const last = nv[nv.length - 1];
-      const sortants = totNiv(r, last, f);
-      const tot = nv.reduce((x, n) => x + totNiv(r, n, f), 0);
-      const totM = nv.reduce((x, n) => x + totNiv(r, n, (c) => f(c) && mem.has(c.id)), 0);
-      h += `<tr><td>${r}–${r + 1}</td>${nv.map((n) => { const v = totNiv(r, n, f); return `<td class="n${n === last && v ? " up" : ""}">${v || '<span class="muted">·</span>'}</td>`; }).join("")}
+      const sortants = niv(r, last);
+      const tot = nv.reduce((x, n) => x + niv(r, n), 0);
+      const totM = nv.reduce((x, n) => x + totNiv(r, n, (c) => f(c) && mem.has(c.id)) + attNiv(r, n), 0);
+      h += `<tr><td>${r}–${r + 1}</td>${nv.map((n) => { const v = niv(r, n); return `<td class="n${n === last && v ? " up" : n === nv[0] && r > r0 && v ? " down" : ""}">${v || '<span class="muted">·</span>'}</td>`; }).join("")}
         <td class="n"><b>${tot}</b></td><td class="n">${totM}</td><td class="n">${tot - totM}</td>
         <td class="n">${sortants ? `<b class="up">${sortants}</b>` : '<span class="muted">0</span>'}</td><td class="n small">${r + 1}</td></tr>`;
     });
-    h += `</tbody></table></div><p class="small muted">Lecture : un enfant de ${nv[0]} à la rentrée ${r0} sera en ${nv[Math.min(rentrees.length - 1, nv.length - 1)]} à la rentrée ${r0 + Math.min(rentrees.length - 1, nv.length - 1)}. Seules les communes dont la grille est remplie sont comptées.</p></div>`;
+    h += `</tbody></table></div><p class="small muted">Lecture : un enfant de ${nv[0]} à la rentrée ${r0} sera en ${nv[Math.min(rentrees.length - 1, nv.length - 1)]} à la rentrée ${r0 + Math.min(rentrees.length - 1, nv.length - 1)}. Seules les communes dont la grille est remplie sont comptées.${attendus.some((x) => x.n) ? ` Les ${nv[0]} attendus sans commune précisée sont inclus ici, mais pas dans les cotisations.` : ""}</p></div>`;
     return h;
   }
 
   /* =====================================================================
-     PLACES HORS SECTEUR
+     EFFECTIFS & PLACES HORS SECTEUR
      ===================================================================== */
-  function tabPlaces() {
+  function tabEffectifs() {
     const ac = state.accueil, ps = placesHorsSecteur(), nv = niveaux(), premier = nv[0], dernier = nv[nv.length - 1];
     const s = (n, mot) => `${nf0.format(n)} ${mot}${n > 1 ? "s" : ""}`;
     const pts = (n, cls) => `<i class="pt ${cls}"></i>`.repeat(Math.max(0, Math.round(n)));
     const cle = (cls, txt) => `<span><i class="pt ${cls}"></i>${txt}</span>`;
-    let h = `<h2>Places hors secteur</h2>
+    let h = `<h2>Effectifs & places hors secteur</h2>
       <p class="lead">À chaque rentrée, les ${dernier} sortent et les ${premier} entrent. Ce qui reste sous le plafond de ${nf0.format(ac.plafond)} élèves, ce sont les places ouvertes aux dérogations hors secteur.</p>
       <div class="legend places-legend">${cle("sort", `sortent (${dernier})`)}${cle("entre", `entrent (${premier})`)}${cle("reste", "restent, communes membres")}${cle("hors", "restent, hors secteur")}${cle("libre", "place ouverte")}</div>
       <div class="places">`;
@@ -757,13 +767,25 @@
         <p class="small muted">${s(p.total, "élève")} ${p.total > 1 ? "prévus" : "prévu"} sur ${nf0.format(ac.plafond)}, dont ${nf0.format(p.restentHors + p.entrentHors)} hors secteur.</p></section>`;
     });
     h += `</div><div class="note"><b>Les places ne s'additionnent pas d'une année à l'autre.</b> Un enfant accepté à une rentrée reste ensuite : il prend aussi une place les années suivantes.</div>`;
-    h += `<div class="card"><h3>Hypothèses</h3>
+    h += `<div class="card"><h3>Évolution des effectifs</h3>${effectifsTable()}</div>`;
+    h += arrivantsCard(ps, premier);
+    h += classesCard();
+    return h;
+  }
+
+  // Nouveaux élèves : estimation globale du secteur, puis saisie par commune
+  function arrivantsCard(ps, premier) {
+    const ac = state.accueil, mem = new Set(membres().map((c) => c.id)), cs = toutesCommunes().filter((c) => aGrille(c.id));
+    const ligne = (c) => `<tr><td>${esc(c.nom)}</td>${ps.map((p) => `<td class="n">${numIn(`classes.entrees.${c.id}.${p.r}`, ((state.classes.entrees || {})[c.id] || {})[p.r] || "", "s", 0)}</td>`).join("")}</tr>`;
+    const grp = (t) => `<tr class="grp"><td colspan="${ps.length + 1}">${t}</td></tr>`;
+    return `<div class="card" id="arrivants"><h3>Nouveaux élèves en ${premier} et plafond</h3>
       <div class="bar"><label class="inl">Plafond d'élèves, toutes communes ${numIn("accueil.plafond", ac.plafond, "s", 0)}</label></div>
       <div class="scroll"><table style="max-width:720px"><thead><tr><th>Nouveaux élèves en ${premier}</th>${ps.map((p) => `<th class="n">Rentrée ${p.r}</th>`).join("")}</tr></thead><tbody>
-      <tr><td>Attendus dans les communes membres (estimation)</td>${ps.map((p) => `<td class="n"><input class="num s est" inputmode="decimal" data-p="accueil.attendus.${p.r}" data-t="n" data-vide="null" aria-label="${premier} attendus à la rentrée ${p.r}" value="${fmtIn((ac.attendus || {})[p.r], 0)}"></td>`).join("")}</tr>
-      <tr><td>Déjà saisis par commune</td>${ps.map((p) => `<td class="n">${nf0.format(p.saisis)}</td>`).join("")}</tr></tbody></table></div>
-      <p class="small muted">Le calcul retient le plus grand des deux chiffres. L'estimation ne sert qu'à compter les places : pour qu'un enfant compte aussi dans les cotisations, saisissez-le dans sa commune, sous « Effectifs par classe » de l'onglet Communes & cotisations. Ce tableau compte les places ; il ne dit pas comment les attribuer.</p></div>`;
-    return h;
+      <tr><td><b>Total attendu, communes membres</b> (estimation)</td>${ps.map((p) => `<td class="n"><input class="num s est" inputmode="decimal" data-p="accueil.attendus.${p.r}" data-t="n" data-vide="null" aria-label="${premier} attendus à la rentrée ${p.r}" value="${fmtIn((ac.attendus || {})[p.r], 0)}"></td>`).join("")}</tr>
+      ${grp("Dont déjà connus, par commune membre")}${cs.filter((c) => mem.has(c.id)).map(ligne).join("")}
+      <tr class="sub"><td>Total saisi par commune</td>${ps.map((p) => `<td class="n">${nf0.format(p.saisis)}</td>`).join("")}</tr>
+      ${grp("Hors membre")}${cs.filter((c) => !mem.has(c.id)).map(ligne).join("")}</tbody></table></div>
+      <p class="small muted">Pour les communes membres, le calcul des places retient le plus grand des deux totaux. Seuls les enfants saisis dans une commune comptent dans les cotisations. Ce tableau compte les places ; il ne dit pas comment les attribuer.</p></div>`;
   }
 
   function tabPersonnel() {
@@ -824,7 +846,7 @@
   const TABS = () => [
     ["synthese", "Synthèse", tabSynthese],
     ["communes", "Communes & cotisations", tabCommunes],
-    ["places", "Places hors secteur", tabPlaces],
+    ["effectifs", "Effectifs & places", tabEffectifs],
     ["personnel", "Personnel", tabPersonnel],
     ["budget", "Budget", tabBudget],
   ];
