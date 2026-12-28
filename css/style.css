@@ -169,3 +169,26 @@ footer { text-align: center; color: var(--muted); font-size: .78rem; padding: 20
 .pie.hors { background: #fbfaf4; }
 .histo { color: var(--muted); font-style: italic; }
 span.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+
+/* Places hors secteur */
+.places { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 18px; }
+.places .card { margin: 0; }
+.places-legend { flex-wrap: wrap; margin-bottom: 12px; }
+.places-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pt { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; flex: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.pt.reste { background: var(--accent); }
+.pt.hors { background: var(--ref); }
+.pt.entre { background: var(--down); }
+.pt.sort { background: #fff; border-color: var(--up); }
+.pt.libre { background: var(--warn-bg); border: 2px dashed #c77700; }
+.pts { display: flex; flex-wrap: wrap; gap: 5px; min-height: 16px; margin: 6px 0; }
+.pts.salle { display: grid; grid-template-columns: repeat(10, 16px); gap: 8px; margin: 14px 0 10px; }
+.place-n { display: flex; align-items: center; gap: 12px; background: var(--warn-bg); color: var(--warn); border-radius: var(--radius); padding: 8px 14px; font-weight: 600; min-height: 76px; }
+.place-n b { font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.place-n small { display: block; font-weight: 400; }
+.place-n.zero { background: #f3f2ed; color: var(--muted); }
+.flux { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; font-size: .9rem; }
+.flux b { font-size: 1.15rem; }
+.flux small { color: var(--muted); }
+.f-sort b { color: var(--up); }
+.f-entre b { color: var(--down); }

@@ -11,7 +11,7 @@
 // nature : ponctuel | report (calculé) | cotisations (calculé)
 
 window.DEFAULT_STATE = {
-  version: 16,
+  version: 17,
   meta: {
     nom: "SISBMT – Syndicat intercommunal d'intérêt scolaire",
     siege: "Thizy (89420)",
@@ -150,6 +150,13 @@ window.DEFAULT_STATE = {
     },
     entrees: {},
   },
+
+  /* ---------------- Places hors secteur ---------------- */
+  // plafond : nombre maximum d'élèves, tous niveaux et toutes communes confondus.
+  // attendus : nouveaux PS des communes membres par rentrée, commune non précisée
+  // (estimations de décembre 2026, à confirmer). Ils servent seulement à compter les
+  // places ouvertes ; les cotisations utilisent les entrées saisies par commune.
+  accueil: { plafond: 40, attendus: { 2027: 3, 2028: 2, 2029: null } },
 
   /* ---------------- Postes ---------------- */
   // Sert à répartir les charges de personnel (012) entre services, au prorata

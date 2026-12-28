@@ -8,6 +8,7 @@ Site statique : HTML, CSS et JavaScript, sans dépendance ni compilation, héber
 |---|---|
 | **Synthèse** | Cotisations 2025 (BP) à 2029, courbes par commune, origine de la hausse 2025 → 2026 (cascade), cotisation et coût par enfant (camemberts) |
 | **Communes & cotisations** | Clé de répartition (50/50), effectifs par commune et par année, communes hors membre, poids de la cotisation dans le budget de chaque commune, effectifs par classe et projection par niveau, calcul pas à pas de chaque cotisation |
+| **Places hors secteur** | Pour chaque rentrée : élèves qui sortent, élèves qui entrent et places restantes sous le plafond (40, modifiable) pour les dérogations hors secteur |
 | **Personnel** | Charges de personnel (chapitre 012) modifiables pour chaque année, répartition des postes entre services |
 | **Budget** | Un sous-onglet par année (2026 à 2029) : le budget ligne par ligne. 2026 = proposition d'origine ; les années suivantes sont pré-remplies avec les montants 2026 (lignes ponctuelles à 0) et se modifient directement |
 

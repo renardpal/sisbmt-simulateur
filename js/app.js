@@ -1,6 +1,6 @@
 /* =====================================================================
    Interface du simulateur (vanilla JS, aucune dépendance)
-   Onglets : Synthèse · Communes & cotisations · Personnel · Budget (un sous-onglet par année)
+   Onglets : Synthèse · Communes & cotisations · Places hors secteur · Personnel · Budget (un sous-onglet par année)
    ===================================================================== */
 (function () {
   const M = window.Model;
@@ -98,6 +98,11 @@
       s.meta.cleDecalee = true;
       s.version = 16;
     }
+    if (s && s.version === 16) {
+      // Onglet « Places hors secteur » : plafond et nouveaux PS attendus
+      if (!s.accueil) s.accueil = clone(window.DEFAULT_STATE.accueil);
+      s.version = 17;
+    }
     return s;
   }
   function load() {
@@ -136,6 +141,33 @@
     toutesCommunes().forEach((c) => {
       if (!aGrille(c.id)) return;
       YEARS().forEach((y) => { if (y >= cl.rentree) c.enfants[y] = projClasse(c.id, y).total; });
+    });
+  }
+  // Mouvements d'une commune entre la rentrée r−1 et la rentrée r
+  function mouvements(c, r) {
+    const cur = +c.enfants[r] || 0, prev = +c.enfants[r - 1] || 0;
+    if (!aGrille(c.id)) return { entrent: Math.max(0, cur - prev), sortent: Math.max(0, prev - cur) };
+    return { entrent: +((state.classes.entrees || {})[c.id] || {})[r] || 0, sortent: projClasse(c.id, r - 1).par[niveaux().slice(-1)[0]] || 0 };
+  }
+  // Places ouvertes au hors secteur à chaque rentrée = plafond − élèves prévus.
+  // Les PS attendus qui ne sont pas encore saisis par commune s'ajoutent, et restent les années suivantes.
+  function placesHorsSecteur() {
+    const ac = state.accueil, mem = membres(), hors = state.horsMembres || [];
+    const som = (l, f) => l.reduce((x, c) => x + f(c), 0);
+    let dejaAjoutes = 0, estime = false;
+    const inconnues = []; // rentrées sans PS connus : elles rendent aussi incertaines les suivantes
+    return YEARS().filter((r) => r > state.classes.rentree).map((r) => {
+      const saisis = som(mem, (c) => mouvements(c, r).entrent), entrentHors = som(hors, (c) => mouvements(c, r).entrent);
+      const att = (ac.attendus || {})[r], ajout = Math.max(0, (+att || 0) - saisis);
+      const sortants = [...mem, ...hors].map((c) => ({ nom: c.nom, hors: hors.includes(c), n: mouvements(c, r).sortent })).filter((x) => x.n > 0);
+      const restentMem = som(mem, (c) => +c.enfants[r] || 0) - saisis + dejaAjoutes;
+      const restentHors = som(hors, (c) => +c.enfants[r] || 0) - entrentHors;
+      const entrentMem = saisis + ajout, total = restentMem + restentHors + entrentMem + entrentHors;
+      dejaAjoutes += ajout;
+      if (att == null && !saisis) inconnues.push(r);
+      if (att != null && +att >= saisis) estime = true;
+      return { r, saisis, estime, inconnues: [...inconnues], inconnu: att == null && !saisis, sortants, sortent: som(sortants, (x) => x.n),
+        restentMem, restentHors, entrentMem, entrentHors, total, places: Math.max(0, ac.plafond - total), exces: Math.max(0, total - ac.plafond) };
     });
   }
   const YEARS = () => state.meta.years;
@@ -700,6 +732,40 @@
     return h;
   }
 
+  /* =====================================================================
+     PLACES HORS SECTEUR
+     ===================================================================== */
+  function tabPlaces() {
+    const ac = state.accueil, ps = placesHorsSecteur(), nv = niveaux(), premier = nv[0], dernier = nv[nv.length - 1];
+    const s = (n, mot) => `${nf0.format(n)} ${mot}${n > 1 ? "s" : ""}`;
+    const pts = (n, cls) => `<i class="pt ${cls}"></i>`.repeat(Math.max(0, Math.round(n)));
+    const cle = (cls, txt) => `<span><i class="pt ${cls}"></i>${txt}</span>`;
+    let h = `<h2>Places hors secteur</h2>
+      <p class="lead">À chaque rentrée, les ${dernier} sortent et les ${premier} entrent. Ce qui reste sous le plafond de ${nf0.format(ac.plafond)} élèves, ce sont les places ouvertes aux dérogations hors secteur.</p>
+      <div class="legend places-legend">${cle("sort", `sortent (${dernier})`)}${cle("entre", `entrent (${premier})`)}${cle("reste", "restent, communes membres")}${cle("hors", "restent, hors secteur")}${cle("libre", "place ouverte")}</div>
+      <div class="places">`;
+    ps.forEach((p) => {
+      const parCommune = p.sortants.map((x) => `${esc(x.nom)} ${nf0.format(x.n)}`).join(", ");
+      const note = p.exces ? `${s(p.exces, "élève")} au-dessus du plafond`
+        : p.inconnues.length ? `au plus : les ${premier} de ${p.inconnues.join(" et ")} ne sont pas encore connus`
+        : p.estime ? `d'après une estimation des ${premier}, à confirmer` : `d'après les ${premier} saisis par commune`;
+      h += `<section class="card place"><h3>Rentrée ${p.r}</h3>
+        <div class="place-n${p.places ? "" : " zero"}"><b>${nf0.format(p.places)}</b><span>${p.places > 1 ? "places ouvertes" : "place ouverte"} hors secteur<small>${note}</small></span></div>
+        <div class="flux"><div class="f-sort"><b>− ${nf0.format(p.sortent)}</b> sortent<div class="pts">${pts(p.sortent, "sort")}</div><small>${parCommune || "aucun départ"}</small></div>
+          <div class="f-entre"><b>+ ${p.inconnu && !p.entrentHors ? "?" : nf0.format(p.entrentMem + p.entrentHors)}</b> entrent<div class="pts">${pts(p.entrentMem + p.entrentHors, "entre")}</div><small>${p.inconnu ? "à compléter ci-dessous" : `${nf0.format(p.entrentMem)} du secteur${p.entrentHors ? `, ${nf0.format(p.entrentHors)} hors secteur` : ""}`}</small></div></div>
+        <div class="pts salle" role="img" aria-label="${nf0.format(p.total)} élèves prévus, ${nf0.format(p.places)} places ouvertes">${pts(p.restentMem, "reste")}${pts(p.restentHors, "hors")}${pts(p.entrentMem + p.entrentHors, "entre")}${pts(p.places, "libre")}</div>
+        <p class="small muted">${s(p.total, "élève")} ${p.total > 1 ? "prévus" : "prévu"} sur ${nf0.format(ac.plafond)}, dont ${nf0.format(p.restentHors + p.entrentHors)} hors secteur.</p></section>`;
+    });
+    h += `</div><div class="note"><b>Les places ne s'additionnent pas d'une année à l'autre.</b> Un enfant accepté à une rentrée reste ensuite : il prend aussi une place les années suivantes.</div>`;
+    h += `<div class="card"><h3>Hypothèses</h3>
+      <div class="bar"><label class="inl">Plafond d'élèves, toutes communes ${numIn("accueil.plafond", ac.plafond, "s", 0)}</label></div>
+      <div class="scroll"><table style="max-width:720px"><thead><tr><th>Nouveaux élèves en ${premier}</th>${ps.map((p) => `<th class="n">Rentrée ${p.r}</th>`).join("")}</tr></thead><tbody>
+      <tr><td>Attendus dans les communes membres (estimation)</td>${ps.map((p) => `<td class="n"><input class="num s est" inputmode="decimal" data-p="accueil.attendus.${p.r}" data-t="n" data-vide="null" aria-label="${premier} attendus à la rentrée ${p.r}" value="${fmtIn((ac.attendus || {})[p.r], 0)}"></td>`).join("")}</tr>
+      <tr><td>Déjà saisis par commune</td>${ps.map((p) => `<td class="n">${nf0.format(p.saisis)}</td>`).join("")}</tr></tbody></table></div>
+      <p class="small muted">Le calcul retient le plus grand des deux chiffres. L'estimation ne sert qu'à compter les places : pour qu'un enfant compte aussi dans les cotisations, saisissez-le dans sa commune, sous « Effectifs par classe » de l'onglet Communes & cotisations. Ce tableau compte les places ; il ne dit pas comment les attribuer.</p></div>`;
+    return h;
+  }
+
   function tabPersonnel() {
     const H = state.meta.histYear, yrs = YEARS(), ALL = H ? [H, ...yrs] : yrs;
     const ls = state.lignes.filter((l) => l.sens === "dep" && l.chap === "012");
@@ -758,6 +824,7 @@
   const TABS = () => [
     ["synthese", "Synthèse", tabSynthese],
     ["communes", "Communes & cotisations", tabCommunes],
+    ["places", "Places hors secteur", tabPlaces],
     ["personnel", "Personnel", tabPersonnel],
     ["budget", "Budget", tabBudget],
   ];
@@ -799,6 +866,10 @@
     line(["Total", ...yrs.map((y) => R[y].besoin)]); L.push("");
     line(["Équilibre", ...yrs]);
     [["Dépenses", "dep"], ["Recettes hors cotisations", "recAutres"], ["Résultat reporté", "report"], ["Fonds de roulement visé", "fdr"], ["Cotisations", "besoin"], ["Enfants communes membres", "enf"], ["Enfants hors membre", "enfHors"], ["Coût net moyen par enfant", "coutNetEnfant"]].forEach(([l, k]) => line([l, ...yrs.map((y) => R[y][k])]));
+    L.push("");
+    const pl = placesHorsSecteur();
+    line(["Places hors secteur", ...pl.map((p) => p.r)]);
+    [["Élèves qui sortent", "sortent"], ["Entrants des communes membres", "entrentMem"], ["Entrants hors secteur", "entrentHors"], ["Élèves prévus", "total"], ["Places ouvertes hors secteur", "places"]].forEach(([l, k]) => line([l, ...pl.map((p) => (k === "entrentMem" && p.inconnu ? "à compléter" : p[k]))]));
     L.push("");
     line(["Sens", "Article", "Libellé", "Service", ...yrs]);
     const keys = [];
